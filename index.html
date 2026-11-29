@@ -13,10 +13,35 @@
   if (/KAKAOTALK/i.test(ua)) location.href = "kakaotalk://web/openExternal?url=" + encodeURIComponent(location.href);
   else if (/ Line\//i.test(ua) && !/openExternalBrowser=1/.test(location.search)) location.href = location.href + (location.search ? "&" : "?") + "openExternalBrowser=1";
 })();
+// 모바일: 확대 막기 (아이폰 사파리는 user-scalable=no 를 무시해서 직접 막음)
+(function () {
+  const stop = e => e.preventDefault();
+  ['gesturestart', 'gesturechange', 'gestureend'].forEach(t => document.addEventListener(t, stop, { passive: false }));   // 아이폰 두 손가락 확대
+  document.addEventListener('dblclick', stop, { passive: false });                                                       // 두 번 눌러 확대
+  document.addEventListener('touchmove', e => { if (e.touches.length > 1 || (e.scale && e.scale !== 1)) e.preventDefault(); }, { passive: false });   // 창 위에서 두 손가락 확대
+  // 아이폰 두 번 탭 확대: 0.3초 안에 같은 곳을 또 누르면 확대 대신 그냥 한 번 더 누른 것으로 (버튼은 클릭이 그대로 되게 직접 눌러 줌)
+  let lastEnd = 0;
+  document.addEventListener('touchend', e => {
+    const now = Date.now(), t = e.target;
+    if (now - lastEnd < 300 && e.changedTouches.length === 1 && !(t.closest && t.closest('input, textarea, select'))) {
+      e.preventDefault();
+      const b = t.closest && t.closest('button, .hotCell, .cellBtn, .btn, [onclick]');
+      if (b && !b.classList.contains('tBtn')) b.click();   // tBtn(조이스틱 옆 버튼)은 누르는 순간 이미 반응함
+    }
+    lastEnd = now;
+  }, { passive: false });
+  document.addEventListener('contextmenu', e => { if (!(e.target.closest && e.target.closest('input, textarea'))) e.preventDefault(); });   // 꾹 누르면 뜨는 메뉴
+})();
 </script>
 <title>달걀을 훔치기 위해 점프 하다</title>
 <style>
-  * { margin: 0; padding: 0; box-sizing: border-box; }
+  * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  /* 모바일: 두 번 눌러 확대 막기(manipulation), 당겨서 새로고침·화면 튕김 막기, 꾹 눌렀을 때 뜨는 메뉴·글자 선택 막기 */
+  html, body { touch-action: manipulation; overscroll-behavior: none; -webkit-text-size-adjust: 100%; text-size-adjust: 100%;
+    -webkit-touch-callout: none; -webkit-user-select: none; }
+  button, .hotCell, .cellBtn, .btn, .invCell, .codex .cell { touch-action: manipulation; }
+  img { -webkit-user-drag: none; -webkit-touch-callout: none; }
+  input, textarea { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; font-size: 16px; }   /* 16px 미만이면 아이폰이 입력할 때 확대함 */
   body { overflow: hidden; background: #000; font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif; color: #fff; user-select: none; }
   canvas { display: block; }
   .hidden { display: none !important; }
@@ -110,7 +135,8 @@
     font-size: 11px; font-weight: bold; cursor: pointer; line-height: 1.1; box-shadow: 0 4px 0 rgba(0,0,0,.35); }
   #btnPen b { display: block; font-size: 24px; }
   #btnPen:active { transform: translateY(3px); box-shadow: 0 1px 0 rgba(0,0,0,.35); }
-  body.touch #btnPen { top: auto; bottom: calc(var(--hotC) + 60px - 4px); right: 104px; width: 56px; height: 70px; }
+  body.touch #btnPen { top: auto; bottom: 72px; right: 184px; width: 50px; height: 62px; font-size: 10px; }
+  body.touch #btnPen b { font-size: 20px; }
   .penList { display: grid; gap: 8px; margin: 12px 0; max-height: 52vh; overflow-y: auto; text-align: left; }
   .penRow { display: flex; align-items: center; gap: 12px; background: rgba(255,255,255,.07); border-radius: 12px; padding: 8px 12px; }
   .penRow .pic { width: 52px; height: 52px; font-size: 36px; flex: none; }
@@ -125,24 +151,32 @@
   /* 핫바 가운데 높이 (핫바 아래 12px + 안쪽 여백 4px + 칸 크기의 절반) — 휴대폰 조이스틱·점프 버튼의 가운데를 여기에 맞춤 */
   #app { --hotC: calc(16px + min(42px, calc(5.2 * var(--vw, 1vw))) / 2); }
   #touchUI { position: absolute; inset: 0; pointer-events: none; }
-  #joy { position: absolute; left: 14px; bottom: calc(var(--hotC) - 77.5px); width: 155px; height: 155px; border-radius: 50%; pointer-events: auto; touch-action: none;
+  /* #joy = 손가락을 대는 넓은 영역 (보이지 않음, 조이스틱 둘레를 눌러도 이동됨), #joyBase = 눈에 보이는 조이스틱 */
+  #joy { position: absolute; left: 0; bottom: 66px; width: 200px; height: 190px; pointer-events: auto; touch-action: none; }
+  #joyBase { position: absolute; left: 34px; bottom: 20px; width: 116px; height: 116px; border-radius: 50%; pointer-events: none;
     background: rgba(255,255,255,.12); border: 2px solid rgba(255,255,255,.35); }
-  #joyKnob { position: absolute; left: 50%; top: 50%; width: 70px; height: 70px; margin: -35px 0 0 -35px; border-radius: 50%; background: rgba(255,255,255,.6); pointer-events: none; }
+  #joyKnob { position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; margin: -26px 0 0 -26px; border-radius: 50%; background: rgba(255,255,255,.6); pointer-events: none; }
   .tBtn { position: absolute; pointer-events: auto; touch-action: none; width: 78px; height: 78px; border-radius: 50%; border: 3px solid rgba(255,255,255,.7);
     background: rgba(0,0,0,.4); color: #fff; font-size: 28px; font-weight: bold; font-family: inherit; line-height: 1;
     display: flex; flex-direction: column; align-items: center; justify-content: center; -webkit-user-select: none; }
   .tBtn small { font-size: 11px; margin-top: 3px; }
   .tBtn.on { background: rgba(255,204,51,.55); }
-  #tJump { right: 14px; bottom: calc(var(--hotC) - 49px); width: 98px; height: 98px; font-size: 35px; }
-  #tJump small { font-size: 13px; }
-  #tAct { right: 124px; bottom: 74px; width: 70px; height: 70px; background: rgba(255,150,40,.45); }
-  #tRun { right: 204px; bottom: 74px; width: 70px; height: 70px; background: rgba(60,180,255,.4); }
-  #tPause { left: 14px; bottom: calc(var(--hotC) + 90px); width: 46px; height: 46px; font-size: 18px; }
-  body.touch #btnFly { top: auto; bottom: calc(var(--hotC) + 60px); right: 14px; width: 78px; height: 78px; transform: none; }
+  #tJump { right: 14px; bottom: 10px; width: 84px; height: 84px; font-size: 30px; }
+  #tJump small { font-size: 12px; }
+  /* 오른쪽 아래 버튼 배치 (겹치지 않게 3줄, 버튼 사이 12px 이상):
+       A줄(맨 오른쪽): 점프 · 날기   B줄: ✋ · 달리기   C줄: 내 우리 · 도감   그 위: 달걀 내리기 */
+  #tAct { right: 110px; bottom: 72px; width: 62px; height: 62px; font-size: 24px; background: rgba(255,150,40,.45); }
+  #tRun { right: 110px; bottom: 146px; width: 62px; height: 62px; font-size: 24px; background: rgba(60,180,255,.4); }
+  #tAct small, #tRun small { font-size: 10px; margin-top: 2px; }
+  #tPause { left: 14px; bottom: 14px; width: 40px; height: 40px; font-size: 16px; }
+  body.touch #btnFly { top: auto; bottom: 106px; right: 24px; width: 64px; height: 64px; transform: none; font-size: 11px; }
+  body.touch #btnFly b { font-size: 24px; }
   body.touch #btnFly:active { transform: translateY(3px); }
-  body.touch #btnDrop { right: 124px; bottom: 156px; }
-  body.touch #prompt { font-size: 15px; bottom: 96px; max-width: calc(100% - 360px); white-space: normal; padding: 8px 12px; }
-  body.touch #flyBar { bottom: 190px; }
+  /* 달걀 내리기: 위쪽 가운데 (달걀을 들면 뜨는 빨간 "점프 하다" 박스 바로 아래) — 오른쪽 위 돈 표시와 안 겹치게 */
+  body.touch #btnDrop { right: auto; left: 50%; bottom: auto; top: 66px; transform: translateX(-50%); padding: 6px 12px; font-size: 13px; }
+  body.touch #jumpBanner { padding: 5px 20px; font-size: 20px; top: 10px; }
+  body.touch #prompt { font-size: 14px; bottom: 96px; max-width: max(176px, calc(100% - 520px)); white-space: normal; padding: 7px 12px; }
+  body.touch #flyBar { bottom: auto; top: 108px; width: 176px; }
   /* 휴대폰: 아래 양쪽 구석에 조이스틱·점프가 들어가게 핫바를 조금 작게 */
   body.touch .hotCell { width: min(42px, calc(5.2 * var(--vw, 1vw))); height: min(42px, calc(5.2 * var(--vw, 1vw))); }
   body.touch .hotCell .ico, body.touch #bagBtn { font-size: min(22px, calc(3.2 * var(--vw, 1vw))); }
@@ -153,6 +187,9 @@
     body.touch.short #hMoney { font-size: 18px; } body.touch.short #hIncome, body.touch.short #hFarm, body.touch.short #hFly, body.touch.short #hpWrap { font-size: 11px; }
     body.touch.short #hpBar { width: 80px; }
     body.touch.short #toast { font-size: 19px; }
+    /* 아주 낮은 화면(340px 미만): 조작 버튼을 위치까지 통째로 80%로 줄여 오른쪽 위 돈 표시와 안 겹치게 */
+    body.touch.vshort #joy, body.touch.vshort .tBtn, body.touch.vshort #btnFly, body.touch.vshort #btnPen, body.touch.vshort #btnCodex { zoom: .8; }
+    body.touch.vshort #hudR, body.touch.vshort #hudL { zoom: .88; }
   .shop { display: grid; gap: 10px; margin-top: 14px; text-align: left; }
   .shop .item { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: rgba(255,255,255,.07); border-radius: 12px; padding: 12px 14px; }
   .shop .item .btn { margin: 0; padding: 8px 16px; font-size: 15px; }
@@ -215,7 +252,8 @@
     border: 3px solid rgba(255,255,255,.75); background: radial-gradient(circle at 35% 30%, #ffe08f, #c98a1c); color: #fff; font-family: inherit;
     font-size: 11px; font-weight: bold; cursor: pointer; line-height: 1.1; box-shadow: 0 4px 0 rgba(0,0,0,.35); text-shadow: 0 1px 2px #000; }
   #btnCodex b { display: block; font-size: 24px; }
-  body.touch #btnCodex { top: 30%; right: 14px; width: 56px; height: 56px; }
+  body.touch #btnCodex { top: auto; bottom: 146px; right: 184px; width: 50px; height: 50px; transform: none; font-size: 10px; }
+  body.touch #btnCodex b { font-size: 20px; }
   .row-label { grid-column: 1 / -1; text-align: left; font-weight: bold; margin-top: 6px; }
   body.narrow .panel { padding: 20px 16px; } body.narrow .panel h1 { font-size: 30px; } body.narrow .codex { grid-template-columns: repeat(3, 1fr); }
 </style>
@@ -239,7 +277,7 @@
   <div id="hotName" class="hidden"></div>
   <div id="hotbar"></div>
   <div id="touchUI" class="hidden">
-    <div id="joy"><div id="joyKnob"></div></div>
+    <div id="joy"><div id="joyBase"><div id="joyKnob"></div></div></div>
     <button id="tAct" class="tBtn">✋<small>E</small></button>
     <button id="tJump" class="tBtn">⤒<small>점프</small></button>
     <button id="tRun" class="tBtn">🏃<small>달리기</small></button>
@@ -3414,7 +3452,7 @@ function makeAnimal(type, targetH) {
 //  화면 방향: 휴대폰은 항상 가로 (세로로 들면 게임 전체를 90° 돌려서 보여 줌), 컴퓨터는 그대로
 // =====================================================================
 const IS_TOUCH = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0 || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
-const GAME_VER = '2026-11-25b';   // 타이틀 화면 아래에 표시 (최신 버전인지 확인용)
+const GAME_VER = '2026-11-29c';   // 타이틀 화면 아래에 표시 (최신 버전인지 확인용)
 let ROT = false, VW = innerWidth, VH = innerHeight;   // VW × VH = 게임 화면 크기 (항상 가로가 더 김)
 function layout() {
   ROT = IS_TOUCH && innerHeight > innerWidth;
@@ -3424,6 +3462,7 @@ function layout() {
   app.style.transform = ROT ? `translateX(${innerWidth}px) rotate(90deg)` : '';
   app.style.setProperty('--vw', VW / 100 + 'px'); app.style.setProperty('--vh', VH / 100 + 'px');
   document.body.classList.toggle('short', VH < 500);
+  document.body.classList.toggle('vshort', VH < 340);   // 주소창 때문에 아주 낮은 휴대폰 화면: 버튼을 조금 작게
   document.body.classList.toggle('narrow', VW < 600);
 }
 // 화면에서 손가락이 움직인 양 → 돌아간 게임 화면 기준 움직인 양
@@ -4479,6 +4518,23 @@ function updateFarm(dt) {
     }
   });
   }
+  updateHiddenCoin(dt);
+}
+// 안 보이는 동물(OFF로 숨겼거나 너무 많아서 안 그려진 동물)도 돈을 벎 → 3초마다 우리 가운데에 번 돈을 한꺼번에 띄움
+const hidCoin = liveLabel(3.4); hidCoin.visible = false; world.add(hidCoin);
+let hidT = 0, hidLife = 0;
+function updateHiddenCoin(dt) {
+  hidT += dt;
+  if (hidT > 3) {
+    hidT = 0; let inc = 0, n = 0;
+    SAVE.slots.forEach((s, i) => { if (s && isHatched(s) && !(farmVis && farmVis[i])) { inc += animalOf(s.lv, s.g).inc; n++; } });
+    if (n) { hidCoin.draw(`🙈 +$${fmt(inc * 3)} 💰`, '#ffd23f'); hidCoin.visible = true; hidLife = 1.6; }
+  }
+  if (!hidCoin.visible) return;
+  hidLife -= dt;
+  hidCoin.position.set((PEN.x0 + PEN.x1) / 2, 2.6 + (1.6 - hidLife) * 1.2, penZ(myPen));
+  hidCoin.material.opacity = Math.min(1, hidLife * 2);
+  if (hidLife <= 0) hidCoin.visible = false;
 }
 
 // =====================================================================
@@ -4911,7 +4967,7 @@ if (IS_TOUCH) enableTouch();
 addEventListener('pointerdown', e => { if (e.pointerType === 'touch') enableTouch(); });
 
 const capture = (el, e) => { try { el.setPointerCapture(e.pointerId); } catch (err) {} };
-const joyEl = $('joy'), joyKnob = $('joyKnob'), JOY_R = 62;
+const joyEl = $('joy'), joyBase = $('joyBase'), joyKnob = $('joyKnob'), JOY_R = 46;   // joyEl = 넓은 터치 영역, 가운데는 joyBase 기준
 function moveJoy(e) {
   let [dx, dy] = toApp(e.clientX - joy.cx, e.clientY - joy.cy);
   const d = Math.hypot(dx, dy); if (d > JOY_R) { dx *= JOY_R / d; dy *= JOY_R / d; }
@@ -4921,7 +4977,7 @@ function moveJoy(e) {
 function endJoy() { joy.id = null; joy.x = joy.y = 0; joyKnob.style.transform = ''; }
 joyEl.addEventListener('pointerdown', e => {
   e.preventDefault(); capture(joyEl, e);
-  const r = joyEl.getBoundingClientRect(); joy.id = e.pointerId; joy.cx = r.left + r.width / 2; joy.cy = r.top + r.height / 2; moveJoy(e);
+  const r = joyBase.getBoundingClientRect(); joy.id = e.pointerId; joy.cx = r.left + r.width / 2; joy.cy = r.top + r.height / 2; moveJoy(e);
 });
 joyEl.addEventListener('pointermove', e => { if (e.pointerId === joy.id) moveJoy(e); });
 ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(t => joyEl.addEventListener(t, e => { if (e.pointerId === joy.id) endJoy(); }));
