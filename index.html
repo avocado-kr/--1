@@ -3452,7 +3452,7 @@ function makeAnimal(type, targetH) {
 //  화면 방향: 휴대폰은 항상 가로 (세로로 들면 게임 전체를 90° 돌려서 보여 줌), 컴퓨터는 그대로
 // =====================================================================
 const IS_TOUCH = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0 || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
-const GAME_VER = '2026-11-29c';   // 타이틀 화면 아래에 표시 (최신 버전인지 확인용)
+const GAME_VER = '2026-11-29d';   // 타이틀 화면 아래에 표시 (최신 버전인지 확인용)
 let ROT = false, VW = innerWidth, VH = innerHeight;   // VW × VH = 게임 화면 크기 (항상 가로가 더 김)
 function layout() {
   ROT = IS_TOUCH && innerHeight > innerWidth;
@@ -5258,20 +5258,21 @@ function updatePlayer(dt) {
   if (P.onGround) { P.canFly = true; P.dj = 0; P.safePos.copy(P.pos); }   // 땅에 닿으면 다시 날 수 있음 / 공중 점프 충전
   if (P.djT > 0) { P.djT -= dt; if (P.djT <= 0 && !(P.flying > 0)) showWingModel(playerModel, 0); }
 
-  // 위험물: 회전 막대 HP -30, 가시 블록 HP -70 (HP 0이 되면 농장으로) / 낙하 → 농장으로
+  // 위험물: 회전 막대 HP -10, 가시 블록 HP -30, 1초에 HP 1씩 회복 (HP 0이 되면 농장으로) / 낙하 → 농장으로
   P.hurtT -= dt;
   if (P.pos.x < 0) { P.hp = MAX_HP; P.life = true; }   // 농장에 오면 HP 회복 · 추가 생명 충전
+  else if (P.hp > 0 && P.hp < MAX_HP) P.hp = Math.min(MAX_HP, P.hp + dt);   // 1초에 HP 1씩 자동 회복
   if (P.hurtT <= 0 && !(P.shield > 0)) for (const hz of hazards) {   // 다이아 무적 중에는 함정 무시
     if (hz.kind === 'spike') {
       if (P.pos.x + HW > hz.minX && P.pos.x - HW < hz.maxX && P.pos.z + HW > hz.minZ && P.pos.z - HW < hz.maxZ && P.pos.y < hz.maxY && P.pos.y + PH > hz.minY) {
-        if (hurt(70, '앗! 가시 블록!', P.pos.x - (hz.minX + hz.maxX) / 2, P.pos.z - (hz.minZ + hz.maxZ) / 2)) return;
+        if (hurt(30, '앗! 가시 블록!', P.pos.x - (hz.minX + hz.maxX) / 2, P.pos.z - (hz.minZ + hz.maxZ) / 2)) return;
         break;
       }
     } else {
       const dx = P.pos.x - hz.cx, dz = P.pos.z - hz.cz, ca = Math.cos(hz.angle), sa = Math.sin(hz.angle);
       const lx = dx * ca - dz * sa, lz = dx * sa + dz * ca;
       if (Math.abs(lx) < hz.len / 2 + HW && Math.abs(lz) < 0.18 + HW && P.pos.y < hz.y0 + 0.18 && P.pos.y + PH > hz.y0 - 0.18) {
-        if (hurt(30, '으악! 회전 막대!', dx, dz)) return;
+        if (hurt(10, '으악! 회전 막대!', dx, dz)) return;
         break;
       }
     }
